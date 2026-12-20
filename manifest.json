@@ -1,0 +1,17 @@
+{
+  "name": "Project Forge — Offline Word Generator",
+  "short_name": "ProjectForge",
+  "description": "Pump out Word document projects offline. Save, export, preview, and generate code without tokens.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0b1120",
+  "theme_color": "#0b1120",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect fill='%231e293b' width='100' height='100' rx='16'/><text y='.75em' x='50' text-anchor='middle' font-size='55'>📄</text></svg>",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
