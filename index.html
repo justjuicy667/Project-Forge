@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1120">
+  <title>Project Forge — Offline Code Generator</title>
+  <link rel="manifest" href="manifest.json">
+  <style>
+    :root { --bg:#0b1120; --surface:#1e293b; --surface-2:#334155; --border:#334155; --text:#f8fafc; --muted:#94a3b8; --accent:#3b82f6; --green:#10b981; --orange:#f59e0b; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--text); min-height:100vh; }
+    header { background:var(--surface); border-bottom:1px solid var(--border); padding:0.75rem 1rem; display:flex; align-items:center; gap:0.75rem; flex-wrap:wrap; position:sticky; top:0; z-index:50; }
+    header h1 { margin:0; font-size:1.1rem; }
+    .badge { background:var(--green); color:#fff; font-size:0.65rem; padding:0.15rem 0.45rem; border-radius:999px; }
+    .badge.offline { background:var(--orange); }
+    .mode-select { background:#0f172a; border:1px solid var(--border); color:var(--text); padding:0.4rem 0.6rem; border-radius:6px; font-size:0.85rem; }
+    .project-name { flex:1; min-width:120px; }
+    .project-name input, input, textarea, select { width:100%; background:#0f172a; border:1px solid var(--border); color:var(--text); padding:0.5rem 0.65rem; border-radius:6px; font-size:0.85rem; font-family:inherit; }
+    .btn { background:var(--accent); color:#fff; border:none; padding:0.45rem 0.9rem; border-radius:6px; cursor:pointer; font-size:0.8rem; font-weight:500; }
+    .btn.secondary { background:var(--surface-2); }
+    .btn.green { background:var(--green); }
+    .btn.small { padding:0.3rem 0.65rem; font-size:0.75rem; }
+    .btn-group { display:flex; gap:0.4rem; flex-wrap:wrap; }
+    main { display:grid; grid-template-columns:280px 1fr 1fr; gap:0.75rem; padding:0.75rem; max-width:1800px; margin:0 auto; }
+    @media (max-width:1100px) { main { grid-template-columns:1fr 1fr; } .sidebar { grid-column:1/-1; } }
+    @media (max-width:700px) { main { grid-template-columns:1fr; } }
+    .panel { background:var(--surface); border:1px solid var(--border); border-radius:10px; display:flex; flex-direction:column; min-height:420px; overflow:hidden; }
+    .panel-header { padding:0.6rem 0.9rem; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; background:#0f172a; font-size:0.9rem; font-weight:600; }
+    .panel-content { flex:1; overflow:auto; padding:0.9rem; }
+    label { display:block; font-size:0.75rem; color:var(--muted); margin:0.6rem 0 0.25rem; }
+    .block { background:#0f172a; border:1px solid var(--border); border-radius:8px; padding:0.65rem; margin-bottom:0.5rem; }
+    .block-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:0.4rem; }
+    .block-type { font-size:0.7rem; text-transform:uppercase; color:var(--accent); font-weight:700; }
+    .icon-btn { background:none; border:none; color:var(--muted); cursor:pointer; padding:0.2rem 0.35rem; }
+    pre { font-family:ui-monospace,monospace; font-size:0.75rem; white-space:pre-wrap; word-break:break-word; background:#0f172a; padding:0.8rem; border-radius:8px; margin:0; max-height:320px; overflow:auto; }
+    .preview-page { background:#fff; color:#111; max-width:680px; min-height:800px; margin:0 auto; padding:64px; box-shadow:0 8px 30px rgba(0,0,0,0.5); font-family:'Times New Roman',Times,serif; font-size:12pt; }
+    iframe.preview-frame { width:100%; height:500px; border:none; border-radius:8px; background:#fff; }
+    .template-grid { display:grid; grid-template-columns:1fr 1fr; gap:0.4rem; margin:0.5rem 0; }
+    .toast { position:fixed; bottom:1rem; right:1rem; background:var(--green); color:#fff; padding:0.7rem 1.1rem; border-radius:8px; transform:translateY(80px); opacity:0; transition:all 0.25s; z-index:100; }
+    .toast.show { transform:translateY(0); opacity:1; }
+    .export-grid { display:grid; grid-template-columns:1fr 1fr; gap:0.4rem; margin-top:0.5rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>⚙️ Project Forge <span class="badge" id="mode-badge">Online</span></h1>
+    <select class="mode-select" id="project-mode" onchange="switchMode()">
+      <option value="word">Word Document</option>
+      <option value="web">Web App</option>
+      <option value="game">Simple Game</option>
+      <option value="advanced">Advanced Game (Expandable)</option>
+      <option value="rpg">RPG (Graphics + Sound)</option>
+    </select>
+    <div class="project-name"><input id="project-name" placeholder="Project name" oninput="markDirty()"></div>
+    <div class="btn-group">
+      <button class="btn green small" onclick="saveProject()">💾 Save</button>
+      <button class="btn secondary small" onclick="saveAsNew()">Save As New</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="panel sidebar">
+      <div class="panel-header">Saved Projects <button class="btn small secondary" onclick="newProject()">+ New</button></div>
+      <div class="panel-content">
+        <div id="saved-list"></div>
+        <hr style="border-color:var(--border);margin:0.8rem 0;">
+        <div id="builder-controls"></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header">
+        Generated Code
+        <div class="btn-group">
+          <button class="btn small secondary" onclick="copyCode()">Copy Code</button>
+          <button class="btn small secondary" onclick="copyPrompt()">Copy Prompt</button>
+        </div>
+      </div>
+      <div class="panel-content">
+        <pre id="code-output"></pre>
+        <div style="margin-top:1rem;">
+          <strong style="font-size:0.85rem;">Export</strong>
+          <div class="export-grid" id="export-buttons"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header">Live Preview</div>
+      <div class="panel-content" id="preview-container" style="background:#475569;"></div>
+    </div>
+  </main>
+
+  <div class="toast" id="toast"></div>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <script>
+    let blocks = [];
+    let nextId = 1;
+    let currentProjectId = null;
+    let dirty = false;
+    let mode = 'word';
+    let webConfig = { type: 'todo', title: 'My App', color: '#3b82f6' };
+    let gameConfig = { type: 'snake', title: 'My Game', speed: 120 };
+    let advancedConfig = { title: 'Advanced Game', style: 'topdown', features: 'player,enemies,inventory,levels' };
+    let rpgConfig = { title: 'My RPG', theme: 'fantasy', difficulty: 'normal' };
+    const STORAGE_KEY = 'project-forge-v2';
+
+    function updateMode() {
+      const el = document.getElementById('mode-badge');
+      el.textContent = navigator.onLine ? 'Online' : 'Offline';
+      el.className = 'badge' + (navigator.onLine ? '' : ' offline');
+    }
+    window.addEventListener('online', updateMode);
+    window.addEventListener('offline', updateMode);
+    updateMode();
+
+    function switchMode() {
+      mode = document.getElementById('project-mode').value;
+      renderBuilder();
+      updateAll();
+    }
+
+    function getProjects() { try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); } catch { return []; } }
+    function saveProjects(list) { localStorage.setItem(STORAGE_KEY, JSON.stringify(list)); }
+
+    function getCurrentState() {
+      return {
+        name: document.getElementById('project-name').value || 'Untitled',
+        mode,
+        title: document.getElementById('doc-title')?.value || webConfig.title || gameConfig.title,
+        author: document.getElementById('doc-author')?.value || '',
+        pageSize: document.getElementById('page-size')?.value || 'letter',
+        blocks,
+        webConfig,
+        gameConfig,
+        advancedConfig,
+        rpgConfig
+      };
+    }
+
+    function markDirty() { dirty = true; }
+    function showToast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 1800); }
+
+    function saveProject() {
+      const state = getCurrentState();
+      let projects = getProjects();
+      if (currentProjectId) {
+        const idx = projects.findIndex(p => p.id === currentProjectId);
+        if (idx >= 0) projects[idx] = { ...projects[idx], ...state, updated: Date.now() };
+      } else {
+        currentProjectId = Date.now().toString();
+        projects.unshift({ id: currentProjectId, ...state, created: Date.now(), updated: Date.now() });
+      }
+      saveProjects(projects);
+      dirty = false;
+      renderSaved();
+      showToast('Saved');
+    }
+    function saveAsNew() { currentProjectId = null; document.getElementById('project-name').value += ' (copy)'; saveProject(); }
+
+    function loadProject(id) {
+      if (dirty && !confirm('Discard unsaved changes?')) return;
+      const p = getProjects().find(x => x.id === id);
+      if (!p) return;
+      currentProjectId = id;
+      mode = p.mode || 'word';
+      document.getElementById('project-mode').value = mode;
+      document.getElementById('project-name').value = p.name || '';
+      blocks = p.blocks || [];
+      webConfig = p.webConfig || webConfig;
+      gameConfig = p.gameConfig || gameConfig;
+      advancedConfig = p.advancedConfig || advancedConfig;
+      rpgConfig = p.rpgConfig || rpgConfig;
+      nextId = Math.max(0, ...blocks.map(b => b.id || 0)) + 1;
+      dirty = false;
+      renderBuilder();
+      updateAll();
+      renderSaved();
+    }
+
+    function deleteProject(id, e) { e.stopPropagation(); if (!confirm('Delete?')) return; saveProjects(getProjects().filter(p => p.id !== id)); if (currentProjectId === id) newProject(); renderSaved(); }
+    function newProject() { if (dirty && !confirm('Discard?')) return; currentProjectId = null; document.getElementById('project-name').value = ''; blocks = []; webConfig = { type:'todo', title:'My App', color:'#3b82f6' }; gameConfig = { type:'snake', title:'My Game', speed:120 }; advancedConfig = { title:'Advanced Game', style:'topdown', features:'player,enemies,inventory,levels' }; rpgConfig = { title:'My RPG', theme:'fantasy', difficulty:'normal' }; dirty = false; renderBuilder(); updateAll(); renderSaved(); }
+
+    function renderSaved() {
+      const list = document.getElementById('saved-list');
+      const projects = getProjects().sort((a,b) => (b.updated||0) - (a.updated||0));
+      list.innerHTML = projects.length ? projects.map(p => `<div class="saved-item" style="display:flex;justify-content:space-between;padding:0.4rem;border-radius:6px;cursor:pointer;${p.id===currentProjectId?'background:#1e3a5f':''}" onclick="loadProject('${p.id}')"><span>${p.name||'Untitled'} <small style="color:var(--muted)">(${p.mode})</small></span><button class="icon-btn" onclick="deleteProject('${p.id}',event)">✕</button></div>`).join('') : '<div style="color:var(--muted);font-size:0.8rem;">No saved projects</div>';
+    }
+
+    function renderBuilder() {
+      const c = document.getElementById('builder-controls');
+      if (mode === 'word') {
+        c.innerHTML = `
+          <label>Document Title</label><input id="doc-title" placeholder="Title" oninput="updateAll()">
+          <label>Author</label><input id="doc-author" placeholder="Author" oninput="updateAll()">
+          <label>Page Size</label><select id="page-size" onchange="updateAll()"><option value="letter">US Letter</option><option value="a4">A4</option></select>
+          <label>Add Blocks</label>
+          <div class="btn-group" style="margin:0.4rem 0;">
+            <button class="btn small secondary" onclick="addBlock('heading1')">H1</button>
+            <button class="btn small secondary" onclick="addBlock('heading2')">H2</button>
+            <button class="btn small secondary" onclick="addBlock('paragraph')">Para</button>
+            <button class="btn small secondary" onclick="addBlock('bullets')">Bullets</button>
+            <button class="btn small secondary" onclick="addBlock('numbered')">Numbers</button>
+            <button class="btn small secondary" onclick="addBlock('table')">Table</button>
+          </div>
+          <div id="blocks-container"></div>`;
+        renderBlocks();
+      } else if (mode === 'web') {
+        c.innerHTML = `
+          <label>App Title</label><input id="web-title" value="${webConfig.title}" oninput="webConfig.title=this.value;updateAll()">
+          <label>Type</label>
+          <select id="web-type" onchange="webConfig.type=this.value;updateAll()">
+            <option value="todo" ${webConfig.type==='todo'?'selected':''}>Todo List</option>
+            <option value="notes" ${webConfig.type==='notes'?'selected':''}>Notes</option>
+            <option value="calculator" ${webConfig.type==='calculator'?'selected':''}>Calculator</option>
+            <option value="counter" ${webConfig.type==='counter'?'selected':''}>Counter</option>
+          </select>
+          <label>Accent Color</label><input type="color" id="web-color" value="${webConfig.color}" oninput="webConfig.color=this.value;updateAll()">`;
+      } else if (mode === 'game') {
+        c.innerHTML = `
+          <label>Game Title</label><input id="game-title" value="${gameConfig.title}" oninput="gameConfig.title=this.value;updateAll()">
+          <label>Game Type</label>
+          <select id="game-type" onchange="gameConfig.type=this.value;updateAll()">
+            <option value="snake" ${gameConfig.type==='snake'?'selected':''}>Snake</option>
+            <option value="clicker" ${gameConfig.type==='clicker'?'selected':''}>Clicker</option>
+            <option value="flappy" ${gameConfig.type==='flappy'?'selected':''}>Flappy Bird style</option>
+            <option value="quiz" ${gameConfig.type==='quiz'?'selected':''}>Quiz</option>
+            <option value="racing" ${gameConfig.type==='racing'?'selected':''}>Racing</option>
+            <option value="football" ${gameConfig.type==='football'?'selected':''}>Football</option>
+            <option value="baseball" ${gameConfig.type==='baseball'?'selected':''}>Baseball</option>
+            <option value="soccer" ${gameConfig.type==='soccer'?'selected':''}>Soccer</option>
+          </select>
+          <label>Speed (ms)</label><input type="number" id="game-speed" value="${gameConfig.speed}" oninput="gameConfig.speed=this.value;updateAll()">`;
+      } else if (mode === 'rpg') {
+        c.innerHTML = `
+          <label>RPG Title</label><input id="rpg-title" value="${rpgConfig.title}" oninput="rpgConfig.title=this.value;updateAll()">
+          <label>Theme</label>
+          <select id="rpg-theme" onchange="rpgConfig.theme=this.value;updateAll()">
+            <option value="fantasy" ${rpgConfig.theme==='fantasy'?'selected':''}>Fantasy</option>
+            <option value="sci-fi" ${rpgConfig.theme==='sci-fi'?'selected':''}>Sci-Fi</option>
+            <option value="horror" ${rpgConfig.theme==='horror'?'selected':''}>Horror</option>
+          </select>
+          <label>Difficulty</label>
+          <select id="rpg-diff" onchange="rpgConfig.difficulty=this.value;updateAll()">
+            <option value="easy" ${rpgConfig.difficulty==='easy'?'selected':''}>Easy</option>
+            <option value="normal" ${rpgConfig.difficulty==='normal'?'selected':''}>Normal</option>
+            <option value="hard" ${rpgConfig.difficulty==='hard'?'selected':''}>Hard</option>
+          </select>
+          <p style="font-size:0.75rem;color:var(--muted);margin-top:0.5rem;">Generates a full top-down RPG with Canvas graphics, touch controls, inventory, combat, and procedural sound effects. Works offline on iPhone.</p>`;
+      } else if (mode === 'advanced') {
+        c.innerHTML = `
+          <label>Game Title</label><input id="adv-title" value="${advancedConfig.title}" oninput="advancedConfig.title=this.value;updateAll()">
+          <label>Style</label>
+          <select id="adv-style" onchange="advancedConfig.style=this.value;updateAll()">
+            <option value="topdown" ${advancedConfig.style==='topdown'?'selected':''}>Top-down Adventure</option>
+            <option value="platformer" ${advancedConfig.style==='platformer'?'selected':''}>Platformer</option>
+            <option value="rpg" ${advancedConfig.style==='rpg'?'selected':''}>Modular RPG</option>
+          </select>
+          <label>Features (comma-separated)</label>
+          <input id="adv-features" value="${advancedConfig.features}" oninput="advancedConfig.features=this.value;updateAll()">
+          <p style="font-size:0.75rem;color:var(--muted);margin-top:0.5rem;">Generates an expandable project with modular structure (entities, systems, levels). Edit the code freely offline to add complexity — no limits.</p>`;
+      }
+      renderExports();
+    }
+
+    function addBlock(type) { blocks.push({ id: nextId++, type, content: {heading1:'Heading',heading2:'Section',paragraph:'Text',bullets:'Item 1\\nItem 2',numbered:'Step 1\\nStep 2',table:'A|B\\n1|2'}[type]||'' }); markDirty(); renderBlocks(); updateAll(); }
+    function removeBlock(id) { blocks = blocks.filter(b => b.id !== id); markDirty(); renderBlocks(); updateAll(); }
+    function updateBlockContent(id, val) { const b = blocks.find(x => x.id === id); if (b) { b.content = val; markDirty(); updateAll(); } }
+    function renderBlocks() {
+      const c = document.getElementById('blocks-container');
+      if (!c) return;
+      c.innerHTML = blocks.map(b => `<div class="block"><div class="block-header"><span class="block-type">${b.type}</span><button class="icon-btn" onclick="removeBlock(${b.id})">✕</button></div><textarea rows="3" oninput="updateBlockContent(${b.id},this.value)">${b.content}</textarea></div>`).join('') || '<p style="color:var(--muted);font-size:0.8rem;">Add blocks</p>';
+    }
+
+    function generateWordCode() {
+      // Simplified but functional Word code generator
+      const title = document.getElementById('doc-title')?.value || 'Document';
+      const author = document.getElementById('doc-author')?.value || 'Author';
+      let children = blocks.map(b => {
+        if (b.type.startsWith('heading')) return `new docx.Paragraph({ heading: docx.HeadingLevel.HEADING_${b.type.slice(-1)}, children: [new docx.TextRun("${b.content.replace(/"/g,'\\"')}")] })`;
+        if (b.type === 'paragraph') return `new docx.Paragraph({ children: [new docx.TextRun("${b.content.replace(/"/g,'\\"')}")] })`;
+        return `new docx.Paragraph({ children: [new docx.TextRun("${b.content.replace(/"/g,'\\"')}")] })`;
+      }).join(',\\n      ');
+      return `const { Document, Packer, Paragraph, TextRun, HeadingLevel } = require('docx');\\nconst fs = require('fs');\\n\\nconst doc = new Document({\\n  creator: "${author}", title: "${title}",\\n  sections: [{ children: [\\n      ${children}\\n    ] }]\\n});\\nPacker.toBuffer(doc).then(b => fs.writeFileSync("${title.replace(/[^a-z0-9]/gi,'_')}.docx", b));`;
+    }
+
+    function generateWebHTML() {
+      const t = webConfig.title || 'App';
+      const c = webConfig.color || '#3b82f6';
+      if (webConfig.type === 'todo') {
+        return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${t}</title><style>body{font-family:system-ui;margin:0;background:#0f172a;color:#fff;padding:1rem}h1{color:${c}}input,button{padding:0.6rem;border-radius:6px;border:none;margin:0.3rem 0}ul{list-style:none;padding:0}li{background:#1e293b;margin:0.3rem 0;padding:0.6rem;border-radius:6px;display:flex;justify-content:space-between}</style></head><body><h1>${t}</h1><input id="i" placeholder="New task"><button onclick="add()">Add</button><ul id="list"></ul><script>let items=JSON.parse(localStorage.getItem('todos')||'[]');function render(){document.getElementById('list').innerHTML=items.map((t,i)=>'<li>'+t+' <button onclick="del('+i+')">✕</button></li>').join('');localStorage.setItem('todos',JSON.stringify(items));}function add(){const v=document.getElementById('i').value;if(v){items.push(v);document.getElementById('i').value='';render();}}function del(i){items.splice(i,1);render();}render();</script></body></html>`;
+      }
+      if (webConfig.type === 'notes') {
+        return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${t}</title><style>body{font-family:system-ui;margin:0;background:#0f172a;color:#fff;padding:1rem}textarea{width:100%;height:70vh;background:#1e293b;color:#fff;border:none;border-radius:8px;padding:1rem;font-size:1rem}</style></head><body><h1 style="color:${c}">${t}</h1><textarea id="n" oninput="localStorage.setItem('note',this.value)"></textarea><script>document.getElementById('n').value=localStorage.getItem('note')||'';</script></body></html>`;
+      }
+      if (webConfig.type === 'calculator') {
+        return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${t}</title><style>body{font-family:system-ui;display:flex;flex-direction:column;align-items:center;background:#0f172a;color:#fff;min-height:100vh;padding:1rem}#d{background:#1e293b;padding:1rem;border-radius:8px;width:240px;text-align:right;font-size:1.5rem;margin-bottom:0.5rem}button{width:55px;height:55px;margin:4px;font-size:1.2rem;border:none;border-radius:8px;background:#334155;color:#fff}</style></head><body><h1 style="color:${c}">${t}</h1><div id="d">0</div><div><button onclick="c('7')">7</button><button onclick="c('8')">8</button><button onclick="c('9')">9</button><button onclick="c('/')">/</button><br><button onclick="c('4')">4</button><button onclick="c('5')">5</button><button onclick="c('6')">6</button><button onclick="c('*')">*</button><br><button onclick="c('1')">1</button><button onclick="c('2')">2</button><button onclick="c('3')">3</button><button onclick="c('-')">-</button><br><button onclick="c('0')">0</button><button onclick="c('.')">.</button><button onclick="eq()">=</button><button onclick="c('+')">+</button><br><button onclick="cl()" style="width:120px">C</button></div><script>let d=document.getElementById('d');function c(x){d.textContent=d.textContent==='0'?x:d.textContent+x;}function eq(){try{d.textContent=eval(d.textContent);}catch{d.textContent='Err';}}function cl(){d.textContent='0';}</script></body></html>`;
+      }
+      return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${t}</title><style>body{font-family:system-ui;text-align:center;background:#0f172a;color:#fff;padding:2rem}button{padding:1rem 2rem;font-size:1.2rem;border:none;border-radius:8px;background:${c};color:#fff}</style></head><body><h1>${t}</h1><h2 id="n">0</h2><button onclick="document.getElementById('n').textContent++">+</button><button onclick="document.getElementById('n').textContent--">-</button></body></html>`;
+    }
+
+    function generateGameHTML() {
+      const t = gameConfig.title || 'Game';
+      const speed = gameConfig.speed || 120;
+      if (gameConfig.type === 'snake') {
+        return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${t}</title><style>body{margin:0;background:#000;display:flex;flex-direction:column;align-items:center;color:#fff;font-family:system-ui}canvas{border:2px solid #333;touch-action:none}</style></head><body><h2>${t}</h2><canvas id="c" width="320" height="320"></canvas><p>Score: <span id="s">0</span> • Swipe to move</p><script>
+const c=document.getElementById('c'),ctx=c.getContext('2d'),s=document.getElementById('s');
+let snake=[{x:10,y:10}],dir={x:1,y:0},food={x:15,y:15},score=0,grid=16;
+function rand(){return Math.floor(Math.random()*20);}
+function loop(){const head={x:snake[0].x+dir.x,y:snake[0].y+dir.y};
+if(head.x<0||head.x>=20||head.y<0||head.y>=20||snake.some(p=>p.x===head.x&&p.y===head.y)){snake=[{x:10,y:10}];dir={x:1,y:0};score=0;s.textContent=0;return setTimeout(loop,${speed});}
+snake.unshift(head);if(head.x===food.x&&head.y===food.y){score++;s.textContent=score;food={x:rand(),y:rand()};}else snake.pop();
+ctx.fillStyle='#111';ctx.fillRect(0,0,320,320);ctx.fillStyle='#0f0';snake.forEach(p=>ctx.fillRect(p.x*grid,p.y*grid,grid-1,grid-1));ctx.fillStyle='#f00';ctx.fillRect(food.x*grid,food.y*grid,grid-1,grid-1);
+setTimeout(loop,${speed});}
+let sx,sy;c.addEventListener('touchstart',e=>{sx=e.touches[0].clientX;sy=e.touches[0].clientY;});c.addEventListener('touchend',e=>{const dx=e.changedTouches[0].clientX-sx,dy=e.changedTouches[0].clientY-sy;if(Math.abs(dx)>Math.abs(dy))dir={x:dx>0?1:-1,y:0};else dir={x:0,y:dy>0?1:-1};});
+document.addEventListener('keydown',e=>{if(e.key==='ArrowUp')dir={x:0,y:-1};if(e.key==='ArrowDown')dir={x:0,y:1};if(e.key==='ArrowLeft')dir={x:-1,y:0};if(e.key==='ArrowRight')dir={x:1,y:0};});
+loop();</script></body></html>`;
+      }
+      if (gameConfig.type === 'clicker') {
+        return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${t}</title><style>body{font-family:system-ui;text-align:center;background:#0f172a;color:#fff;padding:2rem}button{font-size:2rem;padding:2rem;border:none;border-radius:20px;background:#3b82f6;color:#fff}</style></head><body><h1>${t}</h1><h2 id="n">0</h2><button onclick="let n=document.getElementById('n');n.textContent=parseInt(n.textContent)+1;localStorage.setItem('clicks',n.textContent)">Click!</button><script>document.getElementById('n').textContent=localStorage.getItem('clicks')||0;</script></body></html>`;
+      }
+      if (gameConfig.type === 'flappy') {
+        return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${t}</title><style>body{margin:0;background:#70c5ce;display:flex;justify-content:center}canvas{border:2px solid #333}</style></head><body><canvas id="c" width="320" height="480"></canvas><script>
+const c=document.getElementById('c'),ctx=c.getContext('2d');let y=200,vy=0,pipes=[],score=0,alive=true;
+function loop(){if(!alive)return;vy+=0.5;y+=vy;pipes.forEach(p=>p.x-=2);if(pipes.length===0||pipes[pipes.length-1].x<200)pipes.push({x:320,h:100+Math.random()*150});pipes=pipes.filter(p=>p.x>-50);pipes.forEach(p=>{if(p.x<80&&p.x>30&&(y<p.h||y>p.h+140))alive=false;if(p.x===80)score++;});
+ctx.fillStyle='#70c5ce';ctx.fillRect(0,0,320,480);ctx.fillStyle='#0a0';pipes.forEach(p=>{ctx.fillRect(p.x,0,50,p.h);ctx.fillRect(p.x,p.h+140,50,480);});ctx.fillStyle='#ff0';ctx.beginPath();ctx.arc(60,y,12,0,7);ctx.fill();ctx.fillStyle='#000';ctx.fillText('Score: '+score,10,20);
+if(y>480||y<0)alive=false;requestAnimationFrame(loop);}
+c.addEventListener('touchstart',()=>vy=-8);c.addEventListener('click',()=>vy=-8);
+loop();</script></body></html>`;
+      }
+      if (gameConfig.type === 'racing') {
+        return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><title>${t}</title><style>body{margin:0;background:#111;display:flex;flex-direction:column;align-items:center;color:#fff;font-family:system-ui;}canvas{border:2px solid #333;touch-action:none;}button{padding:0.8rem 1.5rem;margin:0.3rem;font-size:1.2rem;border:none;border-radius:8px;background:#333;color:#fff;}</style></head><body><h3>${t}</h3><canvas id="c" width="320" height="480"></canvas><div><button ontouchstart="lane(-1)" onclick="lane(-1)">←</button><button ontouchstart="lane(1)" onclick="lane(1)">→</button></div><p>Score: <span id="s">0</span> • Dodge cars</p><script>
+const c=document.getElementById('c'),ctx=c.getContext('2d'),s=document.getElementById('s');
+let playerLane=1,obstacles=[],score=0,speed=3,alive=true;
+const audio=new (window.AudioContext||window.webkitAudioContext)();
+function beep(f,d){const o=audio.createOscillator(),g=audio.createGain();o.frequency.value=f;g.gain.value=0.1;o.connect(g);g.connect(audio.destination);o.start();o.stop(audio.currentTime+d);}
+function lane(d){playerLane=Math.max(0,Math.min(2,playerLane+d));beep(300,0.05);}
+function loop(){if(!alive)return;speed+=0.002;obstacles.forEach(o=>o.y+=speed);if(Math.random()<0.02)obstacles.push({lane:Math.floor(Math.random()*3),y:-40});obstacles=obstacles.filter(o=>o.y<500);obstacles.forEach(o=>{if(o.y>380&&o.y<440&&o.lane===playerLane){alive=false;beep(100,0.3);setTimeout(()=>location.reload(),800);}});
+ctx.fillStyle='#1a1a1a';ctx.fillRect(0,0,320,480);ctx.fillStyle='#333';for(let i=0;i<3;i++)ctx.fillRect(20+i*100,0,80,480);ctx.fillStyle='#ff0';ctx.fillRect(30+playerLane*100,400,60,50);
+obstacles.forEach(o=>{ctx.fillStyle='#f00';ctx.fillRect(35+o.lane*100,o.y,50,40);});
+score++;s.textContent=Math.floor(score/10);requestAnimationFrame(loop);}
+loop();</script></body></html>`;
+      }
+      if (gameConfig.type === 'football') {
+        return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><title>${t}</title><style>body{margin:0;background:#0a5;display:flex;flex-direction:column;align-items:center;color:#fff;font-family:system-ui;}canvas{border:2px solid #fff;touch-action:none;}button{padding:1rem 1.5rem;margin:0.3rem;font-size:1.1rem;border:none;border-radius:8px;background:#333;color:#fff;}</style></head><body><h3>${t}</h3><canvas id="c" width="320" height="400"></canvas><div><button ontouchstart="kick()" onclick="kick()">Kick!</button></div><p>Score: <span id="s">0</span> • Time the kick</p><script>
+const c=document.getElementById('c'),ctx=c.getContext('2d'),s=document.getElementById('s');
+let ball={x:160,y:300,vy:0},power=0,charging=false,score=0,goalieX=160;
+const audio=new (window.AudioContext||window.webkitAudioContext)();
+function beep(f){const o=audio.createOscillator();o.frequency.value=f;o.connect(audio.destination);o.start();o.stop(audio.currentTime+0.1);}
+function kick(){if(charging)return;charging=true;power=0;const i=setInterval(()=>{power=Math.min(100,power+5);if(power>=100)clearInterval(i);},50);setTimeout(()=>{clearInterval(i);charging=false;ball.vy=-power*0.15;beep(400);},300);}
+function loop(){ball.y+=ball.vy;ball.vy+=0.2;goalieX+=Math.sin(Date.now()/300)*2;if(ball.y<60&&ball.x>100&&ball.x<220){score++;s.textContent=score;beep(800);ball={x:160,y:300,vy:0};}if(ball.y>380)ball={x:160,y:300,vy:0};
+ctx.fillStyle='#0a5';ctx.fillRect(0,0,320,400);ctx.fillStyle='#fff';ctx.fillRect(100,20,120,10);ctx.fillRect(goalieX-20,40,40,20);ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(ball.x,ball.y,8,0,7);ctx.fill();
+requestAnimationFrame(loop);}loop();</script></body></html>`;
+      }
+      if (gameConfig.type === 'baseball') {
+        return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><title>${t}</title><style>body{margin:0;background:#2d5;display:flex;flex-direction:column;align-items:center;color:#fff;font-family:system-ui;}canvas{border:2px solid #fff;}button{padding:1rem;margin:0.3rem;font-size:1.2rem;border:none;border-radius:8px;background:#333;color:#fff;}</style></head><body><h3>${t}</h3><canvas id="c" width="320" height="400"></canvas><div><button ontouchstart="swing()" onclick="swing()">Swing!</button></div><p>Hits: <span id="s">0</span></p><script>
+const c=document.getElementById('c'),ctx=c.getContext('2d'),s=document.getElementById('s');
+let ball={x:160,y:50,vy:3},bat=0,hits=0,swinging=false;
+const audio=new (window.AudioContext||window.webkitAudioContext)();
+function beep(f){const o=audio.createOscillator();o.frequency.value=f;o.connect(audio.destination);o.start();o.stop(audio.currentTime+0.08);}
+function swing(){if(swinging)return;swinging=true;bat=1;beep(300);setTimeout(()=>swinging=false,200);}
+function loop(){ball.y+=ball.vy;if(ball.y>380){ball={x:140+Math.random()*40,y:50,vy:3+Math.random()*2};}if(swinging&&ball.y>320&&ball.y<360&&Math.abs(ball.x-160)<40){hits++;s.textContent=hits;beep(700);ball.vy=-8;ball.y=300;}
+ctx.fillStyle='#2d5';ctx.fillRect(0,0,320,400);ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(ball.x,ball.y,6,0,7);ctx.fill();ctx.fillStyle='#8b4513';ctx.fillRect(120,340,80,swinging?10:6);
+requestAnimationFrame(loop);}loop();</script></body></html>`;
+      }
+      if (gameConfig.type === 'soccer') {
+        return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><title>${t}</title><style>body{margin:0;background:#0a5;display:flex;flex-direction:column;align-items:center;color:#fff;font-family:system-ui;}canvas{border:2px solid #fff;touch-action:none;}button{padding:0.8rem;margin:0.2rem;font-size:1rem;border:none;border-radius:8px;background:#333;color:#fff;}</style></head><body><h3>${t}</h3><canvas id="c" width="320" height="400"></canvas><div><button ontouchstart="kick( -1)" onclick="kick(-1)">Left</button><button ontouchstart="kick(0)" onclick="kick(0)">Straight</button><button ontouchstart="kick(1)" onclick="kick(1)">Right</button></div><p>Goals: <span id="s">0</span></p><script>
+const c=document.getElementById('c'),ctx=c.getContext('2d'),s=document.getElementById('s');
+let ball={x:160,y:320,vx:0,vy:0},goals=0,goalie={x:160,dir:1};
+const audio=new (window.AudioContext||window.webkitAudioContext)();
+function beep(f){const o=audio.createOscillator();o.frequency.value=f;o.connect(audio.destination);o.start();o.stop(audio.currentTime+0.1);}
+function kick(dir){ball.vx=dir*4;ball.vy=-6;beep(350);}
+function loop(){ball.x+=ball.vx;ball.y+=ball.vy;ball.vy+=0.15;goalie.x+=goalie.dir*2;if(goalie.x<80||goalie.x>240)goalie.dir*=-1;if(ball.y<40&&ball.x>100&&ball.x<220){goals++;s.textContent=goals;beep(900);ball={x:160,y:320,vx:0,vy:0};}if(ball.y>380||ball.x<0||ball.x>320)ball={x:160,y:320,vx:0,vy:0};
+ctx.fillStyle='#0a5';ctx.fillRect(0,0,320,400);ctx.strokeStyle='#fff';ctx.strokeRect(100,10,120,30);ctx.fillStyle='#00f';ctx.fillRect(goalie.x-15,30,30,15);ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(ball.x,ball.y,7,0,7);ctx.fill();
+requestAnimationFrame(loop);}loop();</script></body></html>`;
+      }
+      return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${t}</title><style>body{font-family:system-ui;text-align:center;background:#0f172a;color:#fff;padding:2rem}button{padding:1rem;margin:0.5rem;font-size:1.2rem;border:none;border-radius:8px;background:#3b82f6;color:#fff}</style></head><body><h1>${t}</h1><p id="q">What is 2+2?</p><button onclick="ans(4)">4</button><button onclick="ans(5)">5</button><p id="r"></p><script>function ans(a){document.getElementById('r').textContent=a===4?'Correct!':'Try again';}</script></body></html>`;
+    }
+
+    function generateRPGHTML() {
+      const t = rpgConfig.title || 'RPG';
+      const theme = rpgConfig.theme || 'fantasy';
+      const colors = {
+        fantasy: { bg: '#1a1a2e', wall: '#4a3c31', floor: '#2d5a3d', player: '#4ade80', enemy: '#ef4444', item: '#fbbf24' },
+        'sci-fi': { bg: '#0a0a1a', wall: '#334155', floor: '#1e293b', player: '#38bdf8', enemy: '#f43f5e', item: '#a78bfa' },
+        horror: { bg: '#0f0f0f', wall: '#1f1f1f', floor: '#2a1a1a', player: '#fbbf24', enemy: '#7f1d1d', item: '#9ca3af' }
+      }[theme] || { bg: '#111', wall: '#333', floor: '#222', player: '#0f0', enemy: '#f00', item: '#ff0' };
+      const enemyHp = rpgConfig.difficulty === 'hard' ? 40 : rpgConfig.difficulty === 'easy' ? 15 : 25;
+
+      return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><title>${t}</title>
+<style>
+body{margin:0;background:#000;color:#fff;font-family:system-ui;display:flex;flex-direction:column;align-items:center;touch-action:none;user-select:none;}
+canvas{border:2px solid #444;max-width:100%;}
+.hud{display:flex;gap:1rem;padding:0.5rem;font-size:0.9rem;width:100%;justify-content:space-around;background:#111;}
+.controls{display:grid;grid-template-columns:repeat(3,60px);gap:4px;margin:0.5rem;}
+.btn{width:60px;height:50px;background:#333;border:none;color:#fff;font-size:1.2rem;border-radius:8px;}
+.btn:active{background:#555;}
+</style></head><body>
+<div class="hud"><span>HP: <b id="hp">100</b></span><span>XP: <b id="xp">0</b></span><span>Items: <b id="items">0</b></span></div>
+<canvas id="c" width="320" height="320"></canvas>
+<div class="controls">
+  <div></div><button class="btn" ontouchstart="move(0,-1)" onclick="move(0,-1)">↑</button><div></div>
+  <button class="btn" ontouchstart="move(-1,0)" onclick="move(-1,0)">←</button>
+  <button class="btn" ontouchstart="attack()" onclick="attack()">⚔️</button>
+  <button class="btn" ontouchstart="move(1,0)" onclick="move(1,0)">→</button>
+  <div></div><button class="btn" ontouchstart="move(0,1)" onclick="move(0,1)">↓</button><div></div>
+</div>
+<p style="font-size:0.75rem;color:#888;">Explore • Collect items • Defeat enemies</p>
+<script>
+const c=document.getElementById('c'),ctx=c.getContext('2d');
+const colors=${JSON.stringify(colors)};
+let player={x:5,y:5,hp:100,maxHp:100,xp:0,items:0};
+let enemies=[{x:12,y:8,hp:${enemyHp}},{x:18,y:14,hp:${enemyHp}}];
+let items=[{x:8,y:3},{x:15,y:16}];
+const map=Array(20).fill(0).map((_,y)=>Array(20).fill(0).map((_,x)=> (x===0||x===19||y===0||y===19||(x%5===0&&y%4===0))?1:0));
+const audioCtx=new (window.AudioContext||window.webkitAudioContext)();
+function playSound(freq,dur=0.1,type='square'){const o=audioCtx.createOscillator(),g=audioCtx.createGain();o.type=type;o.frequency.value=freq;g.gain.setValueAtTime(0.1,audioCtx.currentTime);g.gain.exponentialRampToValueAtTime(0.01,audioCtx.currentTime+dur);o.connect(g);g.connect(audioCtx.destination);o.start();o.stop(audioCtx.currentTime+dur);}
+function draw(){ctx.fillStyle=colors.bg;ctx.fillRect(0,0,320,320);
+for(let y=0;y<20;y++)for(let x=0;x<20;x++){ctx.fillStyle=map[y][x]?colors.wall:colors.floor;ctx.fillRect(x*16,y*16,15,15);}
+items.forEach(i=>{ctx.fillStyle=colors.item;ctx.fillRect(i.x*16+3,i.y*16+3,10,10);});
+enemies.forEach(e=>{if(e.hp>0){ctx.fillStyle=colors.enemy;ctx.fillRect(e.x*16+2,e.y*16+2,12,12);}});
+ctx.fillStyle=colors.player;ctx.fillRect(player.x*16+1,player.y*16+1,14,14);
+document.getElementById('hp').textContent=player.hp;document.getElementById('xp').textContent=player.xp;document.getElementById('items').textContent=player.items;}
+function move(dx,dy){const nx=player.x+dx,ny=player.y+dy;if(nx<0||nx>=20||ny<0||ny>=20||map[ny][nx])return;player.x=nx;player.y=ny;playSound(200,0.05);
+const itemIdx=items.findIndex(i=>i.x===nx&&i.y===ny);if(itemIdx>=0){items.splice(itemIdx,1);player.items++;player.hp=Math.min(player.maxHp,player.hp+10);playSound(600,0.2,'sine');}
+enemies.forEach(e=>{if(e.hp>0&&Math.abs(e.x-player.x)+Math.abs(e.y-player.y)===1){player.hp-=10;playSound(100,0.15);if(player.hp<=0){alert('Game Over! XP: '+player.xp);location.reload();}}});
+draw();}
+function attack(){let hit=false;enemies.forEach(e=>{if(e.hp>0&&Math.abs(e.x-player.x)+Math.abs(e.y-player.y)<=1){e.hp-=20;hit=true;playSound(150,0.1);if(e.hp<=0){player.xp+=25;playSound(800,0.3,'triangle');}}});if(!hit)playSound(80,0.05);draw();}
+document.addEventListener('keydown',e=>{if(e.key==='ArrowUp')move(0,-1);if(e.key==='ArrowDown')move(0,1);if(e.key==='ArrowLeft')move(-1,0);if(e.key==='ArrowRight')move(1,0);if(e.key===' ')attack();});
+draw();
+</script></body></html>`;
+    }
+
+    function generateAdvancedHTML() {
+      const t = advancedConfig.title || 'Advanced Game';
+      const style = advancedConfig.style || 'topdown';
+      const features = (advancedConfig.features || 'player,enemies').split(',').map(f => f.trim());
+
+      return `<!DOCTYPE html>
+<html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><title>${t}</title>
+<style>body{margin:0;background:#111;color:#fff;font-family:system-ui;display:flex;flex-direction:column;align-items:center;}canvas{border:2px solid #444;touch-action:none;max-width:100%;}#info{font-size:0.8rem;padding:0.5rem;}</style></head><body>
+<h3>${t} <small>(${style})</small></h3>
+<canvas id="c" width="400" height="300"></canvas>
+<div id="info">Modular expandable game. Edit the script to add complexity.</div>
+<script>
+// ========== MODULAR GAME STRUCTURE ==========
+// Expand freely: add classes, systems, levels, assets, etc.
+// No external dependencies. Runs offline.
+
+class Entity {
+  constructor(x, y) { this.x = x; this.y = y; this.alive = true; }
+  update() {}
+  draw(ctx) {}
+}
+
+class Player extends Entity {
+  constructor() { super(200, 150); this.speed = 3; this.hp = 100; }
+  update(keys) {
+    if (keys.ArrowLeft || keys.a) this.x -= this.speed;
+    if (keys.ArrowRight || keys.d) this.x += this.speed;
+    if (keys.ArrowUp || keys.w) this.y -= this.speed;
+    if (keys.ArrowDown || keys.s) this.y += this.speed;
+    this.x = Math.max(10, Math.min(390, this.x));
+    this.y = Math.max(10, Math.min(290, this.y));
+  }
+  draw(ctx) { ctx.fillStyle = '#4ade80'; ctx.fillRect(this.x-8, this.y-8, 16, 16); }
+}
+
+class Enemy extends Entity {
+  constructor(x, y) { super(x, y); this.speed = 1; }
+  update(player) {
+    const dx = player.x - this.x, dy = player.y - this.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    this.x += (dx / dist) * this.speed;
+    this.y += (dy / dist) * this.speed;
+  }
+  draw(ctx) { ctx.fillStyle = '#ef4444'; ctx.beginPath(); ctx.arc(this.x, this.y, 7, 0, Math.PI*2); ctx.fill(); }
+}
+
+// ========== GAME LOOP ==========
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const player = new Player();
+const enemies = [new Enemy(50, 50), new Enemy(350, 50), new Enemy(50, 250)];
+const keys = {};
+document.addEventListener('keydown', e => keys[e.key] = true);
+document.addEventListener('keyup', e => keys[e.key] = false);
+
+// Touch controls (simple virtual)
+let touchDir = {x:0, y:0};
+canvas.addEventListener('touchstart', e => { e.preventDefault(); });
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  const t = e.touches[0];
+  const r = canvas.getBoundingClientRect();
+  touchDir.x = (t.clientX - r.left - canvas.width/2) / 100;
+  touchDir.y = (t.clientY - r.top - canvas.height/2) / 100;
+});
+canvas.addEventListener('touchend', () => touchDir = {x:0, y:0});
+
+function loop() {
+  // Update
+  if (touchDir.x || touchDir.y) {
+    player.x += touchDir.x * player.speed;
+    player.y += touchDir.y * player.speed;
+  }
+  player.update(keys);
+  enemies.forEach(e => e.update(player));
+
+  // Draw
+  ctx.fillStyle = '#1a1a2e';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  enemies.forEach(e => e.draw(ctx));
+  player.draw(ctx);
+  ctx.fillStyle = '#fff';
+  ctx.fillText('HP: ' + player.hp + ' | Enemies: ' + enemies.length, 10, 20);
+  ctx.fillText('Features: ${features.join(', ')}', 10, 280);
+
+  requestAnimationFrame(loop);
+}
+loop();
+
+// ========== EXTENSION POINTS ==========
+// - Add Inventory class and items
+// - Add Level system with tilemaps
+// - Add Sound system (Web Audio)
+// - Add more entity types (NPC, Projectiles, etc.)
+// - Split into multiple files if desired and host locally
+console.log('Advanced game loaded. Edit this script to expand freely.');
+</script></body></html>`;
+    }
+
+    function generateCode() {
+      if (mode === 'word') return generateWordCode();
+      if (mode === 'web') return generateWebHTML();
+      if (mode === 'rpg') return generateRPGHTML();
+      if (mode === 'advanced') return generateAdvancedHTML();
+      return generateGameHTML();
+    }
+    function generatePrompt() {
+      if (mode === 'word') return `Create a Word document with the following content: ${blocks.map(b => b.type + ': ' + b.content).join('; ')}`;
+      if (mode === 'web') return `Create a simple offline-first web app called "${webConfig.title}" of type ${webConfig.type}.`;
+      if (mode === 'advanced') return `Create an expandable modular game called "${advancedConfig.title}" in ${advancedConfig.style} style with features: ${advancedConfig.features}. Use classes for entities and a clear game loop so it can be freely extended offline.`;
+      return `Create a simple mobile-friendly ${gameConfig.type} game called "${gameConfig.title}".`;
+    }
+
+    function updateAll() {
+      const code = generateCode();
+      document.getElementById('code-output').textContent = code;
+      const preview = document.getElementById('preview-container');
+      if (mode === 'word') {
+        preview.innerHTML = '<div class="preview-page">' + blocks.map(b => {
+          if (b.type.startsWith('heading')) return `<h${b.type.slice(-1)}>${b.content}</h${b.type.slice(-1)}>`;
+          return `<p>${b.content.replace(/\\n/g,'<br>')}</p>`;
+        }).join('') + '</div>';
+      } else {
+        const blob = new Blob([code], {type:'text/html'});
+        const url = URL.createObjectURL(blob);
+        preview.innerHTML = `<iframe class="preview-frame" src="${url}"></iframe>`;
+      }
+    }
+
+    function copyCode() { navigator.clipboard.writeText(generateCode()).then(() => showToast('Code copied')); }
+    function copyPrompt() { navigator.clipboard.writeText(generatePrompt()).then(() => showToast('Prompt copied')); }
+
+    function renderExports() {
+      const el = document.getElementById('export-buttons');
+      if (mode === 'word') {
+        el.innerHTML = `<button class="btn small green" onclick="downloadDocx()">Download .docx</button><button class="btn small" onclick="downloadZip()">Project ZIP</button><button class="btn small secondary" onclick="downloadJSON()">Export JSON</button>`;
+      } else {
+        el.innerHTML = `<button class="btn small green" onclick="downloadHTML()">Download HTML</button><button class="btn small" onclick="downloadZip()">Project ZIP</button><button class="btn small secondary" onclick="downloadJSON()">Export JSON</button>`;
+      }
+    }
+
+    function downloadHTML() {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([generateCode()], {type:'text/html'}));
+      a.download = (document.getElementById('project-name').value || 'app') + '.html';
+      a.click();
+      showToast('HTML downloaded');
+    }
+    function downloadJSON() {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(getCurrentState(), null, 2)], {type:'application/json'}));
+      a.download = (document.getElementById('project-name').value || 'project') + '.json';
+      a.click();
+    }
+    async function downloadZip() {
+      const zip = new JSZip();
+      const name = document.getElementById('project-name').value || 'project';
+      if (mode === 'word') {
+        zip.file('generate.js', generateCode());
+        zip.file('package.json', JSON.stringify({name, version:'1.0.0', dependencies:{docx:'^9.5.0'}}, null, 2));
+      } else {
+        zip.file('index.html', generateCode());
+        zip.file('README.md', `# ${name}\\n\\nOpen index.html in a browser or add to Home Screen on iPhone.`);
+      }
+      const blob = await zip.generateAsync({type:'blob'});
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name + '.zip'; a.click();
+    }
+    async function downloadDocx() {
+      if (typeof docx === 'undefined') {
+        const s = document.createElement('script');
+        s.src = 'https://unpkg.com/docx@9.5.0/dist/index.iife.js';
+        document.head.appendChild(s);
+        await new Promise(r => s.onload = r);
+      }
+      const title = document.getElementById('doc-title')?.value || 'Document';
+      const children = blocks.map(b => new docx.Paragraph({ children: [new docx.TextRun(b.content)] }));
+      const doc = new docx.Document({ sections: [{ children }] });
+      const blob = await docx.Packer.toBlob(doc);
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = title + '.docx'; a.click();
+    }
+
+    function init() {
+      renderSaved();
+      renderBuilder();
+      updateAll();
+      if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+    }
+    init();
+  </script>
+</body>
+</html>
